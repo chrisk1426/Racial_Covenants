@@ -34,7 +34,30 @@ async def lifespan(app: FastAPI):
     config.ensure_dirs()
     from src.database import init_db
     init_db()
+    _mark_interrupted_jobs()
     yield
+
+
+def _mark_interrupted_jobs() -> None:
+    """
+    Scans run in background threads, so a restart (e.g. a deploy) kills them.
+    On startup, any job still marked in progress can't be running anymore —
+    mark it as an error so the UI says so instead of looking stuck forever.
+    """
+    from src.database import get_session
+    from src.database.models import Book, ScanJob
+
+    with get_session() as session:
+        stuck = session.query(ScanJob).filter(ScanJob.status.notin_(["complete", "error"])).all()
+        for job in stuck:
+            job.status = "error"
+            job.error_message = (
+                "Scan was interrupted because the server restarted. "
+                "Start it again — already-downloaded pages are reused."
+            )
+            book = session.get(Book, job.book_id)
+            if book and book.status not in ("complete", "error"):
+                book.status = "error"
 
 
 app = FastAPI(

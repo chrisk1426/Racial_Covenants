@@ -19,11 +19,13 @@ export default function Processing() {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const intervalRef = useRef(null)
+  const failuresRef = useRef(0)
 
   useEffect(() => {
     async function poll() {
       try {
         const data = await getScanStatus(jobId)
+        failuresRef.current = 0
         setStatus(data)
 
         if (data.status === 'complete') {
@@ -34,8 +36,13 @@ export default function Processing() {
           clearInterval(intervalRef.current)
         }
       } catch (err) {
-        setError(err.message)
-        clearInterval(intervalRef.current)
+        // Ride out brief outages (e.g. the server restarting during a deploy):
+        // only give up after ~2 minutes of consecutive failures.
+        failuresRef.current += 1
+        if (failuresRef.current >= 60) {
+          setError(`Lost contact with the server (${err.message}). Refresh to check again.`)
+          clearInterval(intervalRef.current)
+        }
       }
     }
 
