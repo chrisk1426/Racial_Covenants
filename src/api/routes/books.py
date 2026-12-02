@@ -89,6 +89,9 @@ def get_book_results(book_id: int) -> list[dict]:
             {
                 "detection_id": d.id,
                 "page_number": p.page_number,
+                "deed_start_page": d.deed_start.get("page_number"),
+                "deed_seller": d.deed_start.get("seller"),
+                "deed_buyer": d.deed_start.get("buyer"),
                 "image_path": p.image_path,
                 "detected_text": d.detected_text,
                 "target_groups": d.target_groups or [],
@@ -102,6 +105,32 @@ def get_book_results(book_id: int) -> list[dict]:
                 "property_info": r.property_info if r else None,
             }
             for d, p, r in rows
+        ]
+
+
+class PageImageOut(BaseModel):
+    page_number: int
+    image_path: str | None
+
+
+@router.get("/{book_id}/pages", response_model=list[PageImageOut])
+def list_book_pages(book_id: int) -> list[PageImageOut]:
+    """List page images for this scan in deed page order."""
+    from src.database import get_session
+    from src.database.models import Book, Page
+
+    with get_session() as session:
+        if session.get(Book, book_id) is None:
+            raise HTTPException(status_code=404, detail="Book not found")
+        rows = (
+            session.query(Page.page_number, Page.image_path)
+            .filter(Page.book_id == book_id)
+            .order_by(Page.page_number)
+            .all()
+        )
+        return [
+            PageImageOut(page_number=number, image_path=path)
+            for number, path in rows
         ]
 
 

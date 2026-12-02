@@ -79,6 +79,8 @@ _COLUMNS = [
     "reviewer_notes",
     "grantor_grantee",
     "property_info",
+    "deed_start_page",
+    "evidence_page",
 ]
 
 
@@ -118,7 +120,7 @@ def _query_rows(*, book_number: str | None, mode: ExportMode) -> list[dict]:
             target_groups_str = "; ".join(detection.target_groups or [])
             rows.append({
                 "book_number": book.book_number,
-                "page_number": page.page_number,
+                "page_number": detection.deed_start.get("page_number", page.page_number),
                 "detected_text": detection.detected_text or "",
                 "target_groups": target_groups_str,
                 "confidence": detection.confidence,
@@ -129,6 +131,8 @@ def _query_rows(*, book_number: str | None, mode: ExportMode) -> list[dict]:
                 "reviewer_notes": review.notes if review else "",
                 "grantor_grantee": review.grantor_grantee if review else "",
                 "property_info": review.property_info if review else "",
+                "deed_start_page": detection.deed_start.get("page_number", ""),
+                "evidence_page": page.page_number,
             })
 
         return rows
@@ -171,8 +175,11 @@ def print_summary(book_number: str | None = None) -> None:
             "✗ FALSE POS" if review and review.decision == "false_positive" else
             "? PENDING"
         )
-        print(f"  Book {book.book_number:>5}, Page {page.page_number:>5}  "
+        label_page = detection.deed_start.get("page_number", page.page_number)
+        print(f"  Book {book.book_number:>5}, Page {label_page:>5}  "
               f"[{detection.confidence.upper():>6}]  {status}")
+        if label_page != page.page_number:
+            print(f"    Covenant language: page {page.page_number}")
         if detection.detected_text:
             snippet = detection.detected_text[:80].replace("\n", " ")
             print(f"    \"{snippet}…\"" if len(detection.detected_text) > 80 else f"    \"{snippet}\"")

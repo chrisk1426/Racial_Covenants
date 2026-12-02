@@ -187,18 +187,8 @@ def classify_page_vision(image_path: Path | str, ocr_text: str | None = None) ->
     client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
     image_path = Path(image_path)
 
-    with open(image_path, "rb") as f:
-        image_data = base64.standard_b64encode(f.read()).decode("utf-8")
-
-    suffix = image_path.suffix.lower()
-    media_type_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
-    media_type = media_type_map.get(suffix, "image/png")
-
     content: list[dict] = [
-        {
-            "type": "image",
-            "source": {"type": "base64", "media_type": media_type, "data": image_data},
-        },
+        _vision_image(image_path),
         {"type": "text", "text": VISION_PROMPT},
     ]
 
@@ -232,6 +222,73 @@ def classify_page_vision(image_path: Path | str, ocr_text: str | None = None) ->
         raw_response=raw_dict,
         detection_method="ai_vision",
     )
+
+
+def _vision_image(path: Path) -> dict:
+    media_type = "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": media_type,
+            "data": base64.standard_b64encode(path.read_bytes()).decode("ascii"),
+        },
+    }
+
+
+def locate_deed_start(
+    evidence_page: int, clause: str, images: dict[int, Path]
+) -> dict | None:
+    """Find the opening caption of the deed that contains the flagged clause."""
+    import anthropic
+
+    # Stop at gaps so a missing page cannot hide the start of a different deed.
+    page_numbers = [evidence_page]
+    for number in range(evidence_page - 1, evidence_page - 4, -1):
+        if number not in images:
+            break
+        page_numbers.append(number)
+
+    content = [{
+        "type": "text",
+        "text": (
+            "Identify the opening page of the same deed as the flagged clause below. "
+            "Look for the opening caption in the left margin, often handwritten: "
+            "seller or grantor name, then 'to', then buyer or grantee name. "
+            "A format example is 'Thomas C. Sprague to Rachel M. Sprague'. "
+            "Locate the clause on the evidence page and follow its deed backward. "
+            "A caption on the evidence page might start a different deed after the clause. "
+            "Ignore earlier deeds cited by reference and captions for other deeds. "
+            "Use the supplied image labels for page numbers. Return only JSON with "
+            "page_number (integer), seller (string), and buyer (string), or null if "
+            "the opening caption is missing, unreadable, or cannot be linked to the clause. "
+            f"Evidence page: {evidence_page}. Flagged clause: {json.dumps(clause)}"
+        ),
+    }]
+    for number in reversed(page_numbers):
+        content.append({"type": "text", "text": f"Book page {number}"})
+        content.append(_vision_image(images[number]))
+
+    response = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+        model=config.CLAUDE_MODEL,
+        max_tokens=256,
+        messages=[{"role": "user", "content": content}],
+    )
+    raw_text = response.content[0].text.strip() if response.content else "null"
+    raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text)
+    result = json.loads(raw_text)
+    if not isinstance(result, dict):
+        return None
+    number = result.get("page_number")
+    seller = result.get("seller")
+    buyer = result.get("buyer")
+    if (
+        type(number) is int and number in page_numbers
+        and isinstance(seller, str) and seller.strip()
+        and isinstance(buyer, str) and buyer.strip()
+    ):
+        return {"page_number": number, "seller": seller.strip(), "buyer": buyer.strip()}
+    return None
 
 
 def classify_page(

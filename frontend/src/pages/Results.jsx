@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { getBook, getBookResults, getPageDetail, submitReview, exportCsvUrl } from '../api'
+import { getBook, getBookResults, getPageDetail, submitReview, exportCsvUrl, pageImageUrl } from '../api'
+import PageGallery from './PageGallery'
 
 function ConfidenceBadge({ level }) {
   return <span className={`badge badge-${level}`}>{level}</span>
@@ -63,14 +64,22 @@ function DetailPanel({ detection, bookId, onReviewSaved, onClose }) {
   }
 
   const imageUrl = pageDetail?.image_path
-    ? `/page-image?path=${encodeURIComponent(pageDetail.image_path)}`
+    ? pageImageUrl(pageDetail.image_path)
     : null
 
   return (
     <div className="detail-panel">
       <div className="detail-panel-header">
         <div>
-          <div className="bold">Book #{detection.book_number || ''}, Page {detection.page_number}</div>
+          <div className="bold">
+            Book #{detection.book_number || ''}, Page {detection.deed_start_page ?? detection.page_number}
+          </div>
+          {detection.deed_seller && detection.deed_buyer && (
+            <div className="small">
+              <div><strong>Seller</strong> {detection.deed_seller}</div>
+              <div><strong>Buyer</strong> {detection.deed_buyer}</div>
+            </div>
+          )}
           <ConfidenceBadge level={detection.confidence} />
         </div>
         <button className="btn btn-ghost btn-sm" onClick={onClose}>✕ Close</button>
@@ -78,7 +87,7 @@ function DetailPanel({ detection, bookId, onReviewSaved, onClose }) {
 
       <div className="detail-panel-body">
         {/* Page image */}
-        <div className="section-label">Page Image</div>
+        <div className="section-label">Evidence image · Page {detection.page_number}</div>
         <div className="page-image-wrap">
           {!pageDetail ? (
             <div className="page-image-placeholder">
@@ -211,6 +220,7 @@ export default function Results() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
+  const [view, setView] = useState('detections')
 
   useEffect(() => {
     Promise.all([getBook(bookId), getBookResults(bookId)])
@@ -294,6 +304,14 @@ export default function Results() {
         </div>
       </div>
 
+      <div className="flex gap-8 mb-24" role="group" aria-label="Results view">
+        <button className="btn btn-outline-primary btn-sm" aria-pressed={view === 'detections'}
+          onClick={() => setView('detections')}>Detections</button>
+        <button className="btn btn-outline-primary btn-sm" aria-pressed={view === 'pages'}
+          onClick={() => setView('pages')}>All page images</button>
+      </div>
+
+      {view === 'pages' ? <PageGallery key={bookId} bookId={bookId} /> : <>
       {/* Stats */}
       {detections.length > 0 && (
         <div className="stats-grid">
@@ -335,7 +353,8 @@ export default function Results() {
               <table>
                 <thead>
                   <tr>
-                    <th>Page</th>
+                    <th>Deed page</th>
+                    <th>Seller and buyer</th>
                     <th>Confidence</th>
                     <th>Target Groups</th>
                     <th>Detected Language</th>
@@ -350,7 +369,20 @@ export default function Results() {
                       onClick={() => setSelectedId(d.detection_id === selectedId ? null : d.detection_id)}
                     >
                       <td>
-                        <span className="bold">{d.page_number}</span>
+                        <span className="bold">{d.deed_start_page ?? d.page_number}</span>
+                        <div className="small text-muted">
+                          {d.deed_start_page == null
+                            ? 'Start unknown'
+                            : d.deed_start_page !== d.page_number && `Evidence on page ${d.page_number}`}
+                        </div>
+                      </td>
+                      <td>
+                        {d.deed_seller && d.deed_buyer ? (
+                          <div className="small">
+                            <div><strong>Seller</strong> {d.deed_seller}</div>
+                            <div><strong>Buyer</strong> {d.deed_buyer}</div>
+                          </div>
+                        ) : <span className="text-muted">Unknown</span>}
                       </td>
                       <td>
                         <ConfidenceBadge level={d.confidence} />
@@ -403,6 +435,7 @@ export default function Results() {
           )}
         </div>
       )}
+      </>}
     </div>
   )
 }

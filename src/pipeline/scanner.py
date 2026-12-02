@@ -29,7 +29,7 @@ from typing import Callable
 from src.config import config
 from src.database import get_session
 from src.database.models import Book, Detection, Page, ScanJob
-from src.pipeline.classifier import classify_page
+from src.pipeline.classifier import classify_page, locate_deed_start
 from src.pipeline.ingestion import split_image_dir, split_pdf
 from src.pipeline.keyword_filter import filter_page
 from src.pipeline.ocr import ocr_page
@@ -158,6 +158,7 @@ def run_scan(
 
     logger.info("Total pages: %d", total_pages)
 
+    page_images = dict(page_pairs)
     for page_number, image_path in page_pairs:
         _process_page(
             page_number=page_number,
@@ -166,6 +167,7 @@ def run_scan(
             job_id=job_id,
             use_vision_fallback=use_vision_fallback,
             skip_ai=skip_ai,
+            page_images=page_images,
         )
         pages_processed += 1
 
@@ -224,6 +226,7 @@ def _process_page(
     job_id: int,
     use_vision_fallback: bool,
     skip_ai: bool,
+    page_images: dict[int, Path],
 ) -> None:
     """Process a single page through all pipeline stages and write to DB."""
     logger.debug("Processing page %d", page_number)
@@ -292,6 +295,14 @@ def _process_page(
     if not result.contains_covenant:
         logger.debug("Page %d: AI — no covenant detected", page_number)
         return
+
+    if result.relevant_text and use_vision_fallback and config.ANTHROPIC_API_KEY:
+        try:
+            deed_start = locate_deed_start(page_number, result.relevant_text, page_images)
+            if deed_start:
+                result.raw_response["deed_start"] = deed_start
+        except Exception as exc:
+            logger.warning("Could not identify deed start for page %d: %s", page_number, exc)
 
     # Stage 4: persist detection
     with get_session() as session:

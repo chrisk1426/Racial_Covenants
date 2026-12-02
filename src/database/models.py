@@ -148,6 +148,10 @@ class Detection(Base):
         "Review", back_populates="detection", uselist=False, cascade="all, delete-orphan"
     )
 
+    @property
+    def deed_start(self) -> dict:
+        return (self.ai_raw_response or {}).get("deed_start") or {}
+
     def __repr__(self) -> str:
         return (
             f"<Detection page_id={self.page_id} confidence={self.confidence!r} "

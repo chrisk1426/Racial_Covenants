@@ -93,6 +93,14 @@ export async function getBookResults(bookId) {
   return request(`/books/${bookId}/results`)
 }
 
+export async function getBookPages(bookId) {
+  return request(`/books/${bookId}/pages`)
+}
+
+export function pageImageUrl(path) {
+  return `/page-image?path=${encodeURIComponent(path)}`
+}
+
 export async function getPageDetail(bookId, pageNumber) {
   return request(`/books/${bookId}/pages/${pageNumber}`)
 }
