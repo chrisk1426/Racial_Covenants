@@ -64,7 +64,10 @@ in the deed to ... recorded in Book 221 of Deeds at page 83". Flag these as
 contains_covenant=true with confidence "low" (or "medium" if the land comes from a
 developer known for racial covenants, such as the Endicott Land Company), quote the
 reference in relevant_text, use target_groups ["unknown - see referenced deed"],
-and put the referenced book and page in notes so a researcher can check it.
+and put the referenced book and page in notes when legible. An earlier deed
+cited only to establish ownership history does not qualify. The current deed
+must carry forward the cited restrictions. Preserve a review flag when their
+racial character can only be determined by checking the cited deed.
 
 IMPORTANT: If you are uncertain, err on the side of flagging the page.
 Missing a genuine covenant is far worse than a false positive — a human
@@ -105,7 +108,10 @@ in the deed to ... recorded in Book 221 of Deeds at page 83". Flag these as
 contains_covenant=true with confidence "low" (or "medium" if the land comes from a
 developer known for racial covenants, such as the Endicott Land Company), quote the
 reference in relevant_text, use target_groups ["unknown - see referenced deed"],
-and put the referenced book and page in notes so a researcher can check it.
+and put the referenced book and page in notes when legible. An earlier deed
+cited only to establish ownership history does not qualify. The current deed
+must carry forward the cited restrictions. Preserve a review flag when their
+racial character can only be determined by checking the cited deed.
 
 The page may be handwritten; read it carefully.
 
@@ -130,9 +136,9 @@ class ClassificationResult:
     relevant_text: str | None
     target_groups: list[str]
     notes: str
-    ai_model: str
+    ai_model: str | None
     raw_response: dict         # full Claude response stored for debugging
-    detection_method: str      # "ai_text" | "ai_vision"
+    detection_method: str      # "ai_text" | "ai_vision" | "keyword_only"
 
 
 # ── Main classification functions ─────────────────────────────────────────────

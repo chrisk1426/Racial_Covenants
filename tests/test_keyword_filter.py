@@ -201,3 +201,20 @@ class TestBenignText:
             f"Benign deed text passed the filter unexpectedly.\n"
             f"Matched: {result.matched_terms}\nFuzzy: {result.fuzzy_matches}"
         )
+
+
+def test_incorporated_restrictions_are_review_candidates():
+    result = filter_page(
+        "This conveyance is made subject to the same conditions and restrictions "
+        "as contained and set forth in the said deed to Emma Morton."
+    )
+    assert result.passed
+    assert result.incorporated_restrictions.endswith("in the said deed")
+
+
+def test_prior_conveyance_citation_is_not_incorporated_restrictions():
+    result = filter_page(
+        "Being the same premises conveyed to Emma Morton by deed recorded "
+        "in Book 221 of Deeds at page 83."
+    )
+    assert result.incorporated_restrictions is None

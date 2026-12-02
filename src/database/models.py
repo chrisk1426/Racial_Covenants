@@ -152,6 +152,10 @@ class Detection(Base):
     def deed_start(self) -> dict:
         return (self.ai_raw_response or {}).get("deed_start") or {}
 
+    @property
+    def prior_deed_reference(self) -> dict | None:
+        return (self.ai_raw_response or {}).get("prior_deed_reference")
+
     def __repr__(self) -> str:
         return (
             f"<Detection page_id={self.page_id} confidence={self.confidence!r} "

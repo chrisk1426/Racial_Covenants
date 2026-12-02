@@ -29,12 +29,13 @@ from typing import Callable
 from src.config import config
 from src.database import get_session
 from src.database.models import Book, Detection, Page, ScanJob
-from src.pipeline.classifier import classify_page, locate_deed_start
+from src.pipeline.classifier import ClassificationResult, classify_page, locate_deed_start
 from src.pipeline.ingestion import split_image_dir, split_pdf
 from src.pipeline.keyword_filter import filter_page
 from src.pipeline.ocr import ocr_page
 
 logger = logging.getLogger(__name__)
+_REFERENCE_TARGET_GROUP = "unknown - see referenced deed"
 
 
 def _utcnow() -> datetime:
@@ -286,15 +287,29 @@ def _process_page(
     except RuntimeError as exc:
         logger.error("Classification failed for page %d: %s", page_number, exc)
         # Store a low-confidence detection so a human can still review it
-        _save_error_detection(page_id=page_id, book_id=book_id, error=str(exc))
-        return
+        if not filter_result.incorporated_restrictions:
+            _save_error_detection(page_id=page_id, book_id=book_id, error=str(exc))
+            return
+        result = None
 
-    if result is None:
-        return  # classifier is confident there's no covenant
+    if result is None or not result.contains_covenant:
+        reference = filter_result.incorporated_restrictions
+        if not reference:
+            logger.debug("Page %d: AI — no covenant detected", page_number)
+            return
+        result = ClassificationResult(
+            contains_covenant=True,
+            relevant_text=reference,
+            target_groups=[_REFERENCE_TARGET_GROUP],
+            confidence="low",
+            notes="",
+            ai_model=None,
+            raw_response=result.raw_response if result else {},
+            detection_method="keyword_only",
+        )
 
-    if not result.contains_covenant:
-        logger.debug("Page %d: AI — no covenant detected", page_number)
-        return
+    if filter_result.incorporated_restrictions or _REFERENCE_TARGET_GROUP in result.target_groups:
+        result.raw_response["prior_deed_reference"] = {"notes": result.notes}
 
     if result.relevant_text and use_vision_fallback and config.ANTHROPIC_API_KEY:
         try:
@@ -327,16 +342,20 @@ def _process_page(
 
 
 def _save_keyword_detection(*, page_id: int, book_id: int, filter_result) -> None:
-    """Save a keyword-only detection (used in skip_ai / dry-run mode)."""
+    """Save a low-confidence finding for review."""
+    reference = filter_result.incorporated_restrictions
+    raw_response = {"keyword_matches": filter_result.matched_terms, "fuzzy": filter_result.fuzzy_matches}
+    if reference:
+        raw_response["prior_deed_reference"] = {}
     with get_session() as session:
         detection = Detection(
             page_id=page_id,
             book_id=book_id,
-            detected_text=None,
-            target_groups=None,
+            detected_text=reference,
+            target_groups=[_REFERENCE_TARGET_GROUP] if reference else None,
             confidence="low",
             ai_model=None,
-            ai_raw_response={"keyword_matches": filter_result.matched_terms, "fuzzy": filter_result.fuzzy_matches},
+            ai_raw_response=raw_response,
             detection_method="keyword_only",
         )
         session.add(detection)

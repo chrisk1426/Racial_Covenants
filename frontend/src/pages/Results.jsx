@@ -108,6 +108,13 @@ function DetailPanel({ detection, bookId, onReviewSaved, onClose }) {
         </div>
 
         {/* Detected covenant text */}
+        {detection.prior_deed_reference && (
+          <div className="detected-text-box">
+            <strong>Prior deed reference</strong>
+            <p>Review the referenced deed to verify the restriction.</p>
+            {detection.prior_deed_reference.notes && <p>{detection.prior_deed_reference.notes}</p>}
+          </div>
+        )}
         {detection.detected_text && (
           <>
             <div className="section-label">Detected Language</div>
@@ -398,6 +405,7 @@ export default function Results() {
                         </div>
                       </td>
                       <td>
+                        {d.prior_deed_reference && <div className="small bold">Prior deed reference</div>}
                         {d.detected_text ? (
                           <span
                             title={d.detected_text}

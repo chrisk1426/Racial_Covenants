@@ -81,6 +81,8 @@ _COLUMNS = [
     "property_info",
     "deed_start_page",
     "evidence_page",
+    "prior_deed_reference",
+    "reference_notes",
 ]
 
 
@@ -133,6 +135,8 @@ def _query_rows(*, book_number: str | None, mode: ExportMode) -> list[dict]:
                 "property_info": review.property_info if review else "",
                 "deed_start_page": detection.deed_start.get("page_number", ""),
                 "evidence_page": page.page_number,
+                "prior_deed_reference": "Yes" if detection.prior_deed_reference is not None else "",
+                "reference_notes": (detection.prior_deed_reference or {}).get("notes", ""),
             })
 
         return rows

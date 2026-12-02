@@ -141,6 +141,18 @@ FUZZY_CANDIDATES: list[str] = [
 # 80 allows 1–2 character OCR substitutions in these short words.
 FUZZY_THRESHOLD = 80
 
+# Match language that carries restrictions forward from a prior instrument.
+# A reference to an earlier conveyance alone is common deed boilerplate.
+_INCORPORATED_RESTRICTIONS = re.compile(
+    r"\b(?:subject to|shall be bound by|hereby incorporates?)\s+"
+    r"(?:(?:all|any|the|same|said|such|existing|prior)\s+)*"
+    r"(?:restrictions?|conditions?|covenants?)\b"
+    r"[^.;]{0,150}?\b(?:contained|set forth|imposed|recited|provided|specified|recorded|reserved)"
+    r"\s+(?:in|by)\s+(?:(?:the|a|an|said|that|such|above|prior|earlier|original)\s+)*"
+    r"(?:deed|conveyance|instrument|indenture|(?:liber|book)\s+\d+)\b",
+    re.IGNORECASE,
+)
+
 
 # ── Result type ───────────────────────────────────────────────────────────────
 
@@ -149,10 +161,11 @@ class FilterResult:
     passed: bool                        # True → send to Stage 3
     matched_terms: list[str] = field(default_factory=list)
     fuzzy_matches: list[str] = field(default_factory=list)
+    incorporated_restrictions: str | None = None
 
     @property
     def any_match(self) -> bool:
-        return bool(self.matched_terms or self.fuzzy_matches)
+        return bool(self.matched_terms or self.fuzzy_matches or self.incorporated_restrictions)
 
 
 # ── Core filter function ──────────────────────────────────────────────────────
@@ -174,6 +187,8 @@ def filter_page(ocr_text: str) -> FilterResult:
         return FilterResult(passed=True, matched_terms=["[empty_text]"])
 
     normalized = _normalize(ocr_text)
+    readable_text = re.sub(r"\s+", " ", re.sub(r"-\s*\n\s*", "", ocr_text))
+    reference = _INCORPORATED_RESTRICTIONS.search(readable_text)
 
     # 1. Exact regex matching
     matched_terms: list[str] = []
@@ -197,7 +212,7 @@ def filter_page(ocr_text: str) -> FilterResult:
     except ImportError:
         logger.warning("rapidfuzz not installed — fuzzy matching disabled")
 
-    passed = bool(matched_terms or fuzzy_matches)
+    passed = bool(matched_terms or fuzzy_matches or reference)
 
     if passed:
         logger.info(
@@ -212,6 +227,7 @@ def filter_page(ocr_text: str) -> FilterResult:
         passed=passed,
         matched_terms=matched_terms,
         fuzzy_matches=fuzzy_matches,
+        incorporated_restrictions=reference.group() if reference else None,
     )
 
 

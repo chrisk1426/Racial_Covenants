@@ -92,6 +92,7 @@ def get_book_results(book_id: int) -> list[dict]:
                 "deed_start_page": d.deed_start.get("page_number"),
                 "deed_seller": d.deed_start.get("seller"),
                 "deed_buyer": d.deed_start.get("buyer"),
+                "prior_deed_reference": d.prior_deed_reference,
                 "image_path": p.image_path,
                 "detected_text": d.detected_text,
                 "target_groups": d.target_groups or [],
