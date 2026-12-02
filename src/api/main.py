@@ -14,10 +14,12 @@ Start the server:
     uvicorn src.api.main:app --reload --port 8000
 """
 
+import base64
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -54,6 +56,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    """
+    Password-protect the whole app with HTTP Basic Auth when APP_PASSWORD is set.
+    The browser shows its native login prompt and reuses the credentials for all
+    same-origin fetches, so the React frontend needs no changes. /health stays
+    open for the hosting platform's health checks. Unset = no auth (local dev).
+    """
+    password = config.APP_PASSWORD
+    if not password or request.url.path == "/health":
+        return await call_next(request)
+
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Basic "):
+        try:
+            user, _, given = base64.b64decode(auth[6:]).decode().partition(":")
+        except Exception:
+            user, given = "", ""
+        if secrets.compare_digest(user, config.APP_USERNAME) and secrets.compare_digest(given, password):
+            return await call_next(request)
+
+    return Response(
+        status_code=401,
+        headers={"WWW-Authenticate": 'Basic realm="Racial Covenant Detector"'},
+    )
+
+
 app.include_router(books.router, prefix="/books", tags=["Books"])
 app.include_router(scan.router, prefix="/scan", tags=["Scan"])
 app.include_router(detections.router, prefix="/detections", tags=["Detections"])
@@ -83,6 +112,32 @@ def serve_page_image(path: str = Query(...)) -> FileResponse:
         raise HTTPException(status_code=404, detail="Image not found")
 
     return FileResponse(full_path, media_type="image/png")
+
+
+_EXTENSION_DIR = Path(__file__).parent.parent.parent / "extension"
+
+
+@app.get("/download/extension")
+def download_extension():
+    """Zip of the Chrome helper extension that downloads pages from the county site."""
+    import io
+    import zipfile
+
+    from fastapi.responses import StreamingResponse
+
+    if not _EXTENSION_DIR.exists():
+        raise HTTPException(status_code=404, detail="Extension not bundled")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(_EXTENSION_DIR.rglob("*")):
+            if f.is_file():
+                zf.write(f, Path("covenant-helper") / f.relative_to(_EXTENSION_DIR))
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="covenant-helper.zip"'},
+    )
 
 
 @app.get("/stats")

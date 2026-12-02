@@ -34,6 +34,7 @@ COPY src/ src/
 COPY migrations/ migrations/
 COPY pyproject.toml .
 COPY scrape_deeds.py .
+COPY extension/ extension/
 
 # Copy built frontend from previous stage
 COPY --from=frontend-builder /app/frontend/dist frontend/dist
@@ -48,4 +49,5 @@ ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8000
 
-CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Railway/other hosts inject $PORT; default to 8000 for docker compose
+CMD ["sh", "-c", "uvicorn src.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

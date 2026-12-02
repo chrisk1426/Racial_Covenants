@@ -31,6 +31,31 @@ export async function getScanStatus(jobId) {
   return request(`/scan/status/${jobId}`)
 }
 
+/** Page numbers already uploaded for a book (lets an interrupted download resume). */
+export async function listUploadedPages(bookNumber) {
+  const { pages } = await request(`/scan/images/${encodeURIComponent(bookNumber)}`)
+  return pages
+}
+
+/** Upload one page image (a data: URL from the helper extension). */
+export async function uploadPageImage(bookNumber, page, dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob()
+  const form = new FormData()
+  form.append('files', blob, `page_${String(page).padStart(4, '0')}.png`)
+  return request(`/scan/images/${encodeURIComponent(bookNumber)}`, { method: 'POST', body: form })
+}
+
+/** Upload scraped page PNGs in batches. onProgress(doneCount, total). */
+export async function uploadScrapedImages(bookNumber, files, onProgress = () => {}) {
+  const BATCH = 20
+  for (let i = 0; i < files.length; i += BATCH) {
+    const form = new FormData()
+    files.slice(i, i + BATCH).forEach(f => form.append('files', f, f.name))
+    await request(`/scan/images/${encodeURIComponent(bookNumber)}`, { method: 'POST', body: form })
+    onProgress(Math.min(i + BATCH, files.length), files.length)
+  }
+}
+
 export async function processScrapedBook(
   bookNumber,
   sourceUrl,

@@ -93,6 +93,25 @@ RESTRICTION_PHRASES: list[str] = [
     "race restriction",
     "racial restriction",
     "racial covenant",
+    # Covenants BY REFERENCE: the deed has no racial words itself but incorporates
+    # restrictions from an earlier deed (e.g. Book 241 p.178 → Book 221 p.83).
+    # These are worth an AI look and a researcher check of the referenced deed.
+    "conditions and restrictions",
+    "restrictions and conditions",
+    "covenants and restrictions",
+    "restrictions and covenants",
+    "restrictions as contained",
+    "restrictions contained in",
+    "restrictions set forth",
+    "same restrictions",
+    "same conditions",
+    "subject to the restrictions",
+    "subject to restrictions",
+    "subject to the conditions",
+    "subject to conditions",
+    # Developers known to have used racial covenants in Broome County
+    "endicott land company",
+    "endicott land co",
 ]
 
 # COMBINED: all terms used for exact matching

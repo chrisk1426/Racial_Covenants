@@ -58,6 +58,14 @@ Groups that were historically targeted include (but are not limited to):
 African Americans, Italian Americans, Hispanic/Latino individuals, Jewish people,
 Asian Americans, and other non-white or non-Caucasian populations.
 
+ALSO FLAG covenants BY REFERENCE. Many deeds carry a racial restriction without
+repeating it, e.g. "subject to the same conditions and restrictions as contained
+in the deed to ... recorded in Book 221 of Deeds at page 83". Flag these as
+contains_covenant=true with confidence "low" (or "medium" if the land comes from a
+developer known for racial covenants, such as the Endicott Land Company), quote the
+reference in relevant_text, use target_groups ["unknown - see referenced deed"],
+and put the referenced book and page in notes so a researcher can check it.
+
 IMPORTANT: If you are uncertain, err on the side of flagging the page.
 Missing a genuine covenant is far worse than a false positive — a human
 researcher will review every flagged page.
@@ -90,6 +98,16 @@ Known examples of such language (not exhaustive):
 - "shall not be sold or leased to, or permitted to be occupied by..."
 - "said lot shall never be occupied by a colored person"
 - "shall not be sold, assigned or transferred to any person not of the white or Caucasian race"
+
+ALSO FLAG covenants BY REFERENCE. Many deeds carry a racial restriction without
+repeating it, e.g. "subject to the same conditions and restrictions as contained
+in the deed to ... recorded in Book 221 of Deeds at page 83". Flag these as
+contains_covenant=true with confidence "low" (or "medium" if the land comes from a
+developer known for racial covenants, such as the Endicott Land Company), quote the
+reference in relevant_text, use target_groups ["unknown - see referenced deed"],
+and put the referenced book and page in notes so a researcher can check it.
+
+The page may be handwritten; read it carefully.
 
 IMPORTANT: If you are uncertain, err on the side of flagging the page.
 
@@ -129,7 +147,8 @@ def classify_page_text(ocr_text: str) -> ClassificationResult:
 
     client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
 
-    prompt = CLASSIFICATION_PROMPT.format(ocr_text=ocr_text[:8000])  # safety truncation
+    # .replace, not .format: the prompt contains literal JSON braces
+    prompt = CLASSIFICATION_PROMPT.replace("{ocr_text}", ocr_text[:8000])  # safety truncation
 
     response = client.messages.create(
         model=config.CLAUDE_MODEL,

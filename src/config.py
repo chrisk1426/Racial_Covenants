@@ -30,6 +30,11 @@ class Config:
         "DATABASE_URL", "postgresql://localhost/racial_covenants"
     )
 
+    # ── Access control ────────────────────────────────────────────────────
+    # When APP_PASSWORD is set, the web app requires HTTP Basic Auth login.
+    APP_USERNAME: str = os.getenv("APP_USERNAME", "researcher")
+    APP_PASSWORD: str = os.getenv("APP_PASSWORD", "")
+
     # ── File storage ──────────────────────────────────────────────────────
     DATA_DIR: Path = Path(os.getenv("DATA_DIR", str(_PROJECT_ROOT / "data")))
 
@@ -50,7 +55,7 @@ class Config:
     PDF_DPI: int = int(os.getenv("PDF_DPI", "300"))
     # Pages below this Tesseract confidence score get a Claude Vision fallback
     OCR_CONFIDENCE_THRESHOLD: float = float(
-        os.getenv("OCR_CONFIDENCE_THRESHOLD", "0.5")
+        os.getenv("OCR_CONFIDENCE_THRESHOLD", "0.65")
     )
     # Override if tesseract is not on PATH
     TESSERACT_CMD: str = os.getenv("TESSERACT_CMD", "tesseract")

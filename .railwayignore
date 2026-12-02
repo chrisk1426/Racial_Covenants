@@ -1,0 +1,10 @@
+deed_images/
+data/
+docs/
+frontend/node_modules/
+frontend/dist/
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+*.command

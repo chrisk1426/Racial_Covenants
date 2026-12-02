@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Covenant Detector Helper",
+  "version": "1.0.0",
+  "description": "Downloads deed book pages from the Broome County records site for the Racial Covenant Detector.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv7+lSR/3B34lfLJlDN4ehdniNKBAqE5BbYE/AIf1S5CrEZwjqWkrnAWRXDB6XpNcSdrWkk7FVzSrbNKlEmlX5aM9huSNjb3H7hzXbYIGdwuNB7T/Vmp1xL6YjsaV0xOD9WrjF/epJqCyISRSJ/yNfnom7+PkCDiIJhkBh29y6FbwRp3Lh2JHNziCYnw/owUO1MxKj1TUYNv19EdchmMUCazd8eOWCS5NHdEgJDxy3JG/x7aV5q4MV9BG0lbbiwFKBS07T5eiGlQjjwJlH7SbnXqVjxzEMaTLg6K0VLktph8/jWBWzBdYZP8LxpP98hkf//+OKq1Y7BQxgd1QUeRhcwIDAQAB",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["scripting", "tabs"],
+  "host_permissions": ["https://www.searchiqs.com/*", "https://searchiqs.com/*"],
+  "externally_connectable": {
+    "matches": [
+      "https://broome-covenants.up.railway.app/*",
+      "http://localhost:8000/*",
+      "http://localhost:5173/*"
+    ]
+  }
+}

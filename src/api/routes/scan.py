@@ -180,6 +180,51 @@ def _run_scan_background(
             )
 
 
+# ── Upload scraped images (for the hosted site) ──────────────────────────────
+
+def _uploaded_images_dir(book_number: str) -> Path:
+    import re
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", book_number):
+        raise HTTPException(status_code=422, detail="Invalid book number.")
+    return config.DATA_DIR / "scraped_uploads" / f"book_{book_number}"
+
+
+@router.get("/images/{book_number}")
+def list_uploaded_pages(book_number: str) -> dict:
+    """Page numbers already uploaded for this book, so an interrupted download can resume."""
+    import re
+
+    dest = _uploaded_images_dir(book_number)
+    pages = []
+    if dest.exists():
+        for p in dest.glob("*.png"):
+            m = re.search(r"(\d+)\D*$", p.stem)
+            if m:
+                pages.append(int(m.group(1)))
+    return {"pages": sorted(pages)}
+
+
+@router.post("/images/{book_number}")
+async def upload_scraped_images(book_number: str, files: list[UploadFile] = File(...)) -> dict:
+    """
+    Receive page PNGs scraped on a researcher's Mac (deed_images/book_N/) so the
+    hosted app can process them. The frontend sends them in small batches.
+    """
+    dest = _uploaded_images_dir(book_number)
+    dest.mkdir(parents=True, exist_ok=True)
+
+    saved = 0
+    for f in files:
+        name = Path(f.filename or "").name  # strip any folder path
+        if not name.lower().endswith(".png"):
+            continue
+        (dest / name).write_bytes(await f.read())
+        saved += 1
+
+    return {"saved": saved, "total_on_server": len(list(dest.glob("*.png")))}
+
+
 # ── Process pre-scraped images endpoint ──────────────────────────────────────
 
 class ProcessRequest(BaseModel):
@@ -217,7 +262,13 @@ def process_scraped_book(req: ProcessRequest, background_tasks: BackgroundTasks)
             status_code=422, detail="end_page must be greater than or equal to start_page."
         )
 
-    image_dir = config.DATA_DIR / "scraped" / f"book_{req.book_number}"
+    # Prefer images uploaded through the website (cloud); fall back to the
+    # locally-mounted deed_images/ folder (Docker on the Mac).
+    uploaded_dir = _uploaded_images_dir(req.book_number)
+    if uploaded_dir.exists() and any(uploaded_dir.glob("*.png")):
+        image_dir = uploaded_dir
+    else:
+        image_dir = config.DATA_DIR / "scraped" / f"book_{req.book_number}"
     if not image_dir.exists():
         raise HTTPException(
             status_code=404,
