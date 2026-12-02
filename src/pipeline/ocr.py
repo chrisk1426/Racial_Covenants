@@ -2,9 +2,8 @@
 Stage 1b: OCR — extract text from each preprocessed page image.
 
 Primary engine: Tesseract (via pytesseract) — free, runs locally, no API cost.
-Fallback: Claude Vision — used for pages where Tesseract confidence falls below
-          OCR_CONFIDENCE_THRESHOLD.  Claude can read degraded, handwritten, or
-          unusual-font text that Tesseract struggles with.
+Fallback: Claude Vision — used for pages with low average confidence or many
+          low-confidence words, which can indicate handwritten or degraded text.
 
 Output per page:
     {
@@ -33,6 +32,7 @@ class OCRResult:
     text: str
     confidence: float  # 0.0–1.0; -1.0 means unknown (e.g. pure vision result)
     method: str        # "tesseract" | "claude_vision"
+    low_confidence_word_fraction: float = 0.0
 
 
 # ── Primary: Tesseract ────────────────────────────────────────────────────────
@@ -43,8 +43,7 @@ def ocr_tesseract(image_path: Path | str) -> OCRResult:
 
     Returns the extracted text and a normalized confidence score.
     Tesseract reports per-word confidence in its TSV data output;
-    we take the mean of all words with conf > 0 (conf=-1 means the word
-    was rejected entirely, typically whitespace or noise).
+    we take the mean over word entries (conf=-1 marks non-word entries).
     """
     try:
         import pytesseract
@@ -63,10 +62,18 @@ def ocr_tesseract(image_path: Path | str) -> OCRResult:
     text: str = pytesseract.image_to_string(image, lang="eng")
 
     # Get per-word confidence scores
+    low_confidence_word_fraction = 0.0
     try:
         data = pytesseract.image_to_data(image, lang="eng", output_type=pytesseract.Output.DICT)
-        confs = [c for c in data["conf"] if c != -1]
-        mean_conf = (sum(confs) / len(confs) / 100.0) if confs else 0.0
+        confs = [float(confidence) for confidence in data["conf"]]
+        word_confidences = [confidence for confidence in confs if confidence >= 0]
+        mean_conf = 0.0
+        if word_confidences:
+            word_count = len(word_confidences)
+            mean_conf = sum(word_confidences) / word_count / 100.0
+            low_confidence_word_fraction = (
+                sum(confidence < 40 for confidence in word_confidences) / word_count
+            )
     except Exception as exc:
         logger.warning("Could not compute Tesseract confidence: %s", exc)
         mean_conf = 0.5
@@ -77,7 +84,12 @@ def ocr_tesseract(image_path: Path | str) -> OCRResult:
         len(text),
         mean_conf,
     )
-    return OCRResult(text=text, confidence=mean_conf, method="tesseract")
+    return OCRResult(
+        text=text,
+        confidence=mean_conf,
+        method="tesseract",
+        low_confidence_word_fraction=low_confidence_word_fraction,
+    )
 
 
 # ── Fallback: Claude Vision ───────────────────────────────────────────────────
@@ -159,8 +171,7 @@ def ocr_claude_vision(image_path: Path | str) -> OCRResult:
 
 def ocr_page(image_path: Path | str, use_vision_fallback: bool = True) -> OCRResult:
     """
-    OCR a single page image, falling back to Claude Vision if Tesseract
-    confidence is too low.
+    OCR a single page image, using Claude Vision when Tesseract struggles.
 
     Args:
         image_path:          Path to the preprocessed page PNG.
@@ -172,16 +183,22 @@ def ocr_page(image_path: Path | str, use_vision_fallback: bool = True) -> OCRRes
     """
     result = ocr_tesseract(image_path)
 
+    # Printed boilerplate can mask a poorly recognized handwritten section.
+    needs_vision = (
+        result.confidence < config.OCR_CONFIDENCE_THRESHOLD
+        or result.low_confidence_word_fraction >= 0.30
+    )
     if (
         use_vision_fallback
-        and result.confidence < config.OCR_CONFIDENCE_THRESHOLD
+        and needs_vision
         and config.ANTHROPIC_API_KEY
     ):
         logger.info(
-            "Page %s: Tesseract confidence %.2f < %.2f threshold → Claude Vision fallback",
+            "Page %s: Claude Vision fallback (mean OCR confidence %.2f, "
+            "low-confidence word fraction %.2f)",
             Path(image_path).name,
             result.confidence,
-            config.OCR_CONFIDENCE_THRESHOLD,
+            result.low_confidence_word_fraction,
         )
         try:
             result = ocr_claude_vision(image_path)
