@@ -24,6 +24,8 @@ class Config:
     CLAUDE_MAX_TOKENS: int = int(os.getenv("CLAUDE_MAX_TOKENS", "1024"))
     # Seconds to sleep between Claude API calls to stay within rate limits
     API_RATE_LIMIT_DELAY: float = float(os.getenv("API_RATE_LIMIT_DELAY", "0.5"))
+    # Maximum pages processed at once across scans in this process.
+    SCAN_MAX_WORKERS: int = max(1, int(os.getenv("SCAN_MAX_WORKERS", "8")))
 
     # ── Database ──────────────────────────────────────────────────────────
     DATABASE_URL: str = os.getenv(

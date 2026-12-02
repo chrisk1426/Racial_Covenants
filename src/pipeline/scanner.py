@@ -22,9 +22,13 @@ Progress reporting:
 from __future__ import annotations
 
 import logging
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import closing
 from datetime import datetime, timezone
+from functools import partial
+from itertools import islice
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from src.config import config
 from src.database import get_session
@@ -36,10 +40,52 @@ from src.pipeline.ocr import ocr_page
 
 logger = logging.getLogger(__name__)
 _REFERENCE_TARGET_GROUP = "unknown - see referenced deed"
+_PAGE_EXECUTOR = ThreadPoolExecutor(
+    max_workers=config.SCAN_MAX_WORKERS, thread_name_prefix="deed-page"
+)
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _page_worker_count(total_pages: int) -> int:
+    if total_pages < 5:
+        return 1
+    if total_pages < 20:
+        return min(2, config.SCAN_MAX_WORKERS)
+    if total_pages < 50:
+        return min(3, config.SCAN_MAX_WORKERS)
+    if total_pages < 100:
+        return min(4, config.SCAN_MAX_WORKERS)
+    return config.SCAN_MAX_WORKERS
+
+
+def _page_results(
+    pages: dict[int, Path], process_page: Callable[..., bool], workers: int
+) -> Iterator[bool]:
+    remaining = iter(pages.items())
+
+    def submit(page: tuple[int, Path]):
+        number, path = page
+        return _PAGE_EXECUTOR.submit(process_page, page_number=number, image_path=path)
+
+    pending = {submit(page) for page in islice(remaining, workers)}
+    try:
+        while pending:
+            completed, pending = wait(pending, return_when=FIRST_COMPLETED)
+            # Resolve this group before starting more work, so failures stop scheduling.
+            results = [future.result() for future in completed]
+            for flagged in results:
+                next_page = next(remaining, None)
+                if next_page is not None:
+                    pending.add(submit(next_page))
+                yield flagged
+    finally:
+        for future in pending:
+            future.cancel()
+        if pending:
+            wait(pending)
 
 
 def run_scan(
@@ -157,46 +203,40 @@ def run_scan(
         )
         session.query(Book).filter_by(id=book_id).update({"total_pages": total_pages})
 
-    logger.info("Total pages: %d", total_pages)
-
+    workers = _page_worker_count(total_pages)
+    logger.info("Total pages: %d (up to %d concurrent)", total_pages, workers)
     page_images = dict(page_pairs)
-    for page_number, image_path in page_pairs:
-        _process_page(
-            page_number=page_number,
-            image_path=image_path,
-            book_id=book_id,
-            job_id=job_id,
-            use_vision_fallback=use_vision_fallback,
-            skip_ai=skip_ai,
-            page_images=page_images,
-        )
-        pages_processed += 1
+    process_page = partial(
+        _process_page,
+        book_id=book_id,
+        use_vision_fallback=use_vision_fallback,
+        skip_ai=skip_ai,
+        page_images=page_images,
+    )
+    with closing(_page_results(page_images, process_page, workers)) as results:
+        for flagged in results:
+            pages_processed += 1
+            pages_flagged += int(flagged)
 
-        # Count flagged pages (query is fast because of index)
-        with get_session() as session:
-            pages_flagged = (
-                session.query(Detection)
-                .filter_by(book_id=book_id)
-                .count()
-            )
-            session.query(ScanJob).filter_by(id=job_id).update(
-                {
-                    "pages_processed": pages_processed,
-                    "pages_flagged": pages_flagged,
-                    "status": "classifying" if not skip_ai else "filtering",
-                }
-            )
+            with get_session() as session:
+                session.query(ScanJob).filter_by(id=job_id).update(
+                    {
+                        "pages_processed": pages_processed,
+                        "pages_flagged": pages_flagged,
+                        "status": "classifying" if not skip_ai else "filtering",
+                    }
+                )
 
-        if progress_callback:
-            progress_callback(pages_processed, total_pages, pages_flagged)
+            if progress_callback:
+                progress_callback(pages_processed, total_pages, pages_flagged)
 
-        if pages_processed % 50 == 0:
-            logger.info(
-                "Progress: %d/%d pages processed, %d flagged",
-                pages_processed,
-                total_pages,
-                pages_flagged,
-            )
+            if pages_processed % 50 == 0:
+                logger.info(
+                    "Progress: %d/%d pages processed, %d flagged",
+                    pages_processed,
+                    total_pages,
+                    pages_flagged,
+                )
 
     # ── 3. Mark scan complete ─────────────────────────────────────────────────
     with get_session() as session:
@@ -224,12 +264,11 @@ def _process_page(
     page_number: int,
     image_path: Path,
     book_id: int,
-    job_id: int,
     use_vision_fallback: bool,
     skip_ai: bool,
     page_images: dict[int, Path],
-) -> None:
-    """Process a single page through all pipeline stages and write to DB."""
+) -> bool:
+    """Process one page and report whether a detection was saved."""
     logger.debug("Processing page %d", page_number)
 
     # Stage 1b: OCR
@@ -260,7 +299,7 @@ def _process_page(
 
     if not filter_result.passed:
         logger.debug("Page %d: keyword filter — skipped", page_number)
-        return
+        return False
 
     # Mark keyword_hit on the page record
     with get_session() as session:
@@ -275,7 +314,7 @@ def _process_page(
     if skip_ai:
         # In dry-run mode, create a placeholder detection with keyword_only method
         _save_keyword_detection(page_id=page_id, book_id=book_id, filter_result=filter_result)
-        return
+        return True
 
     # Stage 3: AI classification
     try:
@@ -289,14 +328,14 @@ def _process_page(
         # Store a low-confidence detection so a human can still review it
         if not filter_result.incorporated_restrictions:
             _save_error_detection(page_id=page_id, book_id=book_id, error=str(exc))
-            return
+            return True
         result = None
 
     if result is None or not result.contains_covenant:
         reference = filter_result.incorporated_restrictions
         if not reference:
             logger.debug("Page %d: AI — no covenant detected", page_number)
-            return
+            return False
         result = ClassificationResult(
             contains_covenant=True,
             relevant_text=reference,
@@ -339,6 +378,7 @@ def _process_page(
         result.confidence,
         result.target_groups,
     )
+    return True
 
 
 def _save_keyword_detection(*, page_id: int, book_id: int, filter_result) -> None:
